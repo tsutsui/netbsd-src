@@ -40,11 +40,24 @@ struct fbbmio_putbitmap {
 	uint16_t fp_height;
 };
 
+/* Planar rectangle: plane 0 first, MSB-left bytes, stride in bytes. */
+struct fbbmio_putplanarbitmap {
+	const void *fp_data;
+	uint32_t fp_stride;
+	uint16_t fp_x;
+	uint16_t fp_y;
+	uint16_t fp_width;
+	uint16_t fp_height;
+	uint16_t fp_depth;
+	uint16_t fp_reserved;	/* must be zero */
+};
+
 /*
  * This ioctl is fbbm-private.
  * 'g' is also used by qdss(4) for vax and its allocation is 1-22;
  * fbbm starts at 32.
  */
 #define FBBMIO_PUTBITMAP	_IOW('g', 32, struct fbbmio_putbitmap)
+#define FBBMIO_PUTPLANARBITMAP _IOW('g', 33, struct fbbmio_putplanarbitmap)
 
 #endif /* _NEWS68K_FBBMIO_H_ */

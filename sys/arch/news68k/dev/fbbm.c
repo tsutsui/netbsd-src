@@ -114,10 +114,20 @@ static int nwb225_rop_fill_rect(struct fbbm_devconfig *, int, int, int, int,
 static int nwb225_rop_hwrite(struct fbbm_devconfig *, const uint16_t *, int,
     int, int, int, int, int, int, uint32_t, uint32_t);
 
+static int nwb225_rop_hwrite_masked(struct fbbm_devconfig *,
+    const uint16_t *, int, int, int, int, int, int, int,
+    uint32_t, uint32_t, uint32_t);
+
 /* ROM font functions */
 static bus_size_t nwb225_krom_ascii_offset(u_int);
 static void nwb225_krom_load_cell(struct fbbm_devconfig *, u_int,
     uint16_t *);
+
+/* Palette functions */
+static void nwb225_putcmap(struct fbbm_devconfig *, u_int, u_int,
+    const uint8_t *, const uint8_t *, const uint8_t *);
+static void nwb225_getcmap(struct fbbm_devconfig *, u_int, u_int,
+    uint8_t *, uint8_t *, uint8_t *);
 
 /* Initialization */
 static int nwb225_init_hardware(struct fbbm_devconfig *);
@@ -137,8 +147,12 @@ static int fbbm_allocattr(void *, int, int, int, long *);
 
 /* wsdisplay_accessops functions */
 static int fbbm_ioctl(void *, void *, u_long, void *, int, struct lwp *);
+static int fbbm_getcmap(struct fbbm_softc *, const struct wsdisplay_cmap *);
+static int fbbm_putcmap(struct fbbm_softc *, const struct wsdisplay_cmap *, int);
 static int fbbm_putbitmap(struct fbbm_softc *, const struct fbbmio_putbitmap *,
     int);
+static int fbbm_putplanarbitmap(struct fbbm_softc *,
+    const struct fbbmio_putplanarbitmap *, int);
 static int fbbm_alloc_screen(void *, const struct wsscreen_descr *, void **,
     int *, int *, long *);
 static void fbbm_free_screen(void *, void *);
@@ -636,11 +650,26 @@ nwb225_rop_hwrite(struct fbbm_devconfig *dc, const uint16_t *src_words,
     int src_stride_words, int srcx, int srcy, int width, int height,
     int dx, int dy, uint32_t foreground, uint32_t background)
 {
+
+	return nwb225_rop_hwrite_masked(dc, src_words, src_stride_words,
+	    srcx, srcy, width, height, dx, dy, foreground, background,
+	    dc->dc_planemask);
+}
+
+static int
+nwb225_rop_hwrite_masked(struct fbbm_devconfig *dc, const uint16_t *src_words,
+    int src_stride_words, int srcx, int srcy, int width, int height,
+    int dx, int dy, uint32_t foreground, uint32_t background,
+    uint32_t planemask)
+{
 	uint8_t funcvec[NWB225_MAX_PLANES];
 	int source_word_offset, source_bit_offset;
 	int row_words, row_skip_words, row, word;
 	const uint16_t *sp;
 	int error;
+
+	if (planemask == 0 || (planemask & ~dc->dc_planemask) != 0)
+		return EINVAL;
 
 	if (src_words == NULL || src_stride_words <= 0 || srcx < 0 || srcy < 0)
 		return EINVAL;
@@ -664,7 +693,7 @@ nwb225_rop_hwrite(struct fbbm_devconfig *dc, const uint16_t *src_words,
 	nwb225_rop_make_funcvec(dc, NWB225_ROP_LF_S, foreground, background,
 	    funcvec);
 	nwb225_rop_set_funcvec(dc, funcvec);
-	nwb225_rop_set_plane_mask(dc, dc->dc_planemask);
+	nwb225_rop_set_plane_mask(dc, planemask);
 
 	/* Wait again as NEWS-OS does */
 	error = nwb225_rop_wait(dc);
@@ -723,6 +752,44 @@ nwb225_krom_load_cell(struct fbbm_devconfig *dc, u_int c, uint16_t *cell)
 		    bus_space_read_2(dc->dc_bst, dc->dc_krom_bsh,
 		    offset + row * NWB225_KROM_ROWBYTES) &
 		    NWB225_KROM_ASCII_MASK;
+}
+
+static void
+nwb225_putcmap(struct fbbm_devconfig *dc, u_int index, u_int count,
+    const uint8_t *red, const uint8_t *green, const uint8_t *blue)
+{
+	u_int i;
+
+	/* Keep the per-entry index and RGB writes used by NEWS-OS. */
+	for (i = 0; i < count; i++) {
+		bus_space_write_2(dc->dc_bst, dc->dc_rcont_bsh,
+		    NWB225_PAL_INDEX, index + i);
+		bus_space_write_2(dc->dc_bst, dc->dc_rcont_bsh,
+		    NWB225_PAL_DATA, red[i]);
+		bus_space_write_2(dc->dc_bst, dc->dc_rcont_bsh,
+		    NWB225_PAL_DATA, green[i]);
+		bus_space_write_2(dc->dc_bst, dc->dc_rcont_bsh,
+		    NWB225_PAL_DATA, blue[i]);
+	}
+}
+
+static void
+nwb225_getcmap(struct fbbm_devconfig *dc, u_int index, u_int count,
+    uint8_t *red, uint8_t *green, uint8_t *blue)
+{
+	u_int i;
+
+	/* NEWS-OS reads the low byte of each 16-bit RGB access. */
+	for (i = 0; i < count; i++) {
+		bus_space_write_2(dc->dc_bst, dc->dc_rcont_bsh,
+		    NWB225_PAL_INDEX, index + i);
+		red[i] = bus_space_read_2(dc->dc_bst, dc->dc_rcont_bsh,
+		    NWB225_PAL_DATA) & 0xff;
+		green[i] = bus_space_read_2(dc->dc_bst, dc->dc_rcont_bsh,
+		    NWB225_PAL_DATA) & 0xff;
+		blue[i] = bus_space_read_2(dc->dc_bst, dc->dc_rcont_bsh,
+		    NWB225_PAL_DATA) & 0xff;
+	}
 }
 
 static int
@@ -1009,12 +1076,21 @@ fbbm_ioctl(void *v, void *vs, u_long cmd, void *data, int flag, struct lwp *l)
 		fbinfo->height = dc->dc_height;
 		fbinfo->width = dc->dc_width;
 		fbinfo->depth = dc->dc_nplanes;
-		fbinfo->cmsize = 0;
+		fbinfo->cmsize = 1U << dc->dc_nplanes;
 		return 0;
+
+	case WSDISPLAYIO_GETCMAP:
+		return fbbm_getcmap(sc, data);
+
+	case WSDISPLAYIO_PUTCMAP:
+		return fbbm_putcmap(sc, data, flag);
 
 	case WSDISPLAYIO_SMODE:
 		sc->sc_wsmode = *(int *)data;
 		return 0;
+
+	case FBBMIO_PUTPLANARBITMAP:
+		return fbbm_putplanarbitmap(sc, data, flag);
 
 	case FBBMIO_PUTBITMAP:
 		return fbbm_putbitmap(sc, data, flag);
@@ -1024,6 +1100,71 @@ fbbm_ioctl(void *v, void *vs, u_long cmd, void *data, int flag, struct lwp *l)
 	}
 
 	return EPASSTHROUGH;
+}
+
+static int
+fbbm_getcmap(struct fbbm_softc *sc, const struct wsdisplay_cmap *cmap)
+{
+	struct fbbm_devconfig *dc = sc->sc_dc;
+	uint8_t red[256], green[256], blue[256];
+	u_int index = cmap->index, count = cmap->count;
+	u_int cmsize = 1U << dc->dc_nplanes;
+	int error;
+
+	if (index >= cmsize || count > cmsize - index)
+		return EINVAL;
+	if (count == 0)
+		return 0;
+
+	nwb225_getcmap(dc, index, count, red, green, blue);
+	error = copyout(red, cmap->red, count);
+	if (error != 0)
+		return EFAULT;
+	error = copyout(green, cmap->green, count);
+	if (error != 0)
+		return EFAULT;
+	error = copyout(blue, cmap->blue, count);
+	if (error != 0)
+		return EFAULT;
+
+	return 0;
+}
+
+static int
+fbbm_putcmap(struct fbbm_softc *sc, const struct wsdisplay_cmap *cmap,
+    int flag)
+{
+	struct fbbm_devconfig *dc = sc->sc_dc;
+	uint8_t red[256], green[256], blue[256];
+	u_int index = cmap->index, count = cmap->count;
+	u_int cmsize = 1U << dc->dc_nplanes;
+	int error;
+
+	if ((flag & FWRITE) == 0)
+		return EPERM;
+	if (index >= cmsize || count > cmsize - index)
+		return EINVAL;
+	if (sc->sc_wsmode == WSDISPLAYIO_MODE_EMUL)
+		return EBUSY;
+	if (count == 0)
+		return 0;
+
+	/* Complete all user copies before changing any palette entry. */
+	error = copyin(cmap->red, red, count);
+	if (error != 0)
+		return EFAULT;
+	error = copyin(cmap->green, green, count);
+	if (error != 0)
+		return EFAULT;
+	error = copyin(cmap->blue, blue, count);
+	if (error != 0)
+		return EFAULT;
+
+	if (sc->sc_wsmode == WSDISPLAYIO_MODE_EMUL)
+		return EBUSY;
+	nwb225_putcmap(dc, index, count, red, green, blue);
+
+	return 0;
 }
 
 static int
@@ -1093,6 +1234,88 @@ fbbm_putbitmap(struct fbbm_softc *sc, const struct fbbmio_putbitmap *fp,
 	    stage_stride / sizeof(uint16_t), 0, 0,
 	    fp->fp_width, fp->fp_height, fp->fp_x, fp->fp_y,
 	    dc->dc_planemask, 0);
+
+ out:
+	kmem_free(stage, stage_size);
+	return error;
+}
+
+static int
+fbbm_putplanarbitmap(struct fbbm_softc *sc,
+    const struct fbbmio_putplanarbitmap *fp, int flag)
+{
+	struct fbbm_devconfig *dc = sc->sc_dc;
+	uint8_t *stage;
+	uintptr_t uaddr, lastaddr, rowaddr;
+	size_t line_bytes, stage_stride, stage_size;
+	size_t user_rows, user_plane_stride;
+	u_int plane, row;
+	int error;
+
+	if ((flag & FWRITE) == 0)
+		return EPERM;
+
+	if (fp->fp_width == 0 || fp->fp_height == 0 ||
+	    (fp->fp_x & 7) != 0 || fp->fp_reserved != 0)
+		return EINVAL;
+	if (fp->fp_x >= dc->dc_width || fp->fp_y >= dc->dc_height ||
+	    fp->fp_width > dc->dc_width - fp->fp_x ||
+	    fp->fp_height > dc->dc_height - fp->fp_y)
+		return EINVAL;
+	if ((fp->fp_depth != 4 && fp->fp_depth != 8) ||
+	    fp->fp_depth != dc->dc_nplanes)
+		return EINVAL;
+
+	line_bytes = howmany(fp->fp_width, NBBY);
+	if (fp->fp_stride < line_bytes ||
+	    fp->fp_stride > howmany(dc->dc_width, NBBY))
+		return EINVAL;
+	stage_stride = roundup(line_bytes, sizeof(uint16_t));
+	if (fp->fp_height > SIZE_MAX / stage_stride ||
+	    fp->fp_height > SIZE_MAX / fp->fp_stride ||
+	    fp->fp_height > SIZE_MAX / fp->fp_depth)
+		return EINVAL;
+	stage_size = stage_stride * fp->fp_height;
+	user_plane_stride = (size_t)fp->fp_stride * fp->fp_height;
+	user_rows = (size_t)fp->fp_depth * fp->fp_height;
+
+	/* Check the last plane, row and byte before forming user addresses. */
+	uaddr = (uintptr_t)fp->fp_data;
+	if (user_rows - 1 > (UINTPTR_MAX - uaddr) / fp->fp_stride)
+		return EINVAL;
+	lastaddr = uaddr + (user_rows - 1) * fp->fp_stride;
+	if (line_bytes - 1 > UINTPTR_MAX - lastaddr)
+		return EINVAL;
+	if (sc->sc_wsmode != WSDISPLAYIO_MODE_MAPPED)
+		return EBUSY;
+
+	stage = kmem_alloc(stage_size, KM_SLEEP);
+	for (plane = 0; plane < fp->fp_depth; plane++) {
+		rowaddr = uaddr + plane * user_plane_stride;
+		for (row = 0; row < fp->fp_height; row++) {
+			error = copyin((const void *)rowaddr,
+			    stage + row * stage_stride, line_bytes);
+			if (error != 0) {
+				error = EFAULT;
+				goto out;
+			}
+			if (stage_stride != line_bytes)
+				stage[row * stage_stride + line_bytes] = 0;
+			if (row + 1 < fp->fp_height)
+				rowaddr += fp->fp_stride;
+		}
+
+		if (sc->sc_wsmode != WSDISPLAYIO_MODE_MAPPED) {
+			error = EBUSY;
+			goto out;
+		}
+		error = nwb225_rop_hwrite_masked(dc, (const uint16_t *)stage,
+		    stage_stride / sizeof(uint16_t), 0, 0,
+		    fp->fp_width, fp->fp_height, fp->fp_x, fp->fp_y,
+		    dc->dc_planemask, 0, 1U << plane);
+		if (error != 0)
+			goto out;
+	}
 
  out:
 	kmem_free(stage, stage_size);
