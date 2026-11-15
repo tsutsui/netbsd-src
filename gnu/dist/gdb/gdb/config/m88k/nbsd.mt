@@ -1,3 +1,4 @@
-# Target: OpenBSD/m88k
-TDEPFILES= m88k-tdep.o m88kbsd-tdep.o corelow.o solib.o solib-svr4.o
-DEPRECATED_TM_FILE= solib.h
+# Target: Motorola m88k running NetBSD ELF
+TDEPFILES= m88k-tdep.o m88knbsd-tdep.o corelow.o nbsd-tdep.o \
+	solib.o solib-svr4.o
+GDB_MULTI_ARCH= GDB_MULTI_ARCH_PURE

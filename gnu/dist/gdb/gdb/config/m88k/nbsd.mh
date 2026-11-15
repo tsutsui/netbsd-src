@@ -1,2 +1,4 @@
-# Host: OpenBSD/m88k
-NATDEPFILES= fork-child.o inf-ptrace.o m88kbsd-nat.o
+# Host: Motorola m88k running NetBSD
+NATDEPFILES= infptrace.o inftarg.o fork-child.o m88knbsd-nat.o
+XM_FILE= xm-nbsd.h
+NAT_FILE= nm-nbsd.h

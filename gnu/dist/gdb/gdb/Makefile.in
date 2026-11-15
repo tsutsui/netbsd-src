@@ -1849,6 +1849,12 @@ m68klinux-nat.o: m68klinux-nat.c $(defs_h) $(frame_h) $(inferior_h) \
 m68knbsd-nat.o: m68knbsd-nat.c $(defs_h) $(inferior_h) $(gdbcore_h) \
 	$(regcache_h)
 m68knbsd-tdep.o: m68knbsd-tdep.c $(defs_h) $(gdbtypes_h) $(regcache_h)
+m88k-tdep.o: m88k-tdep.c m88k-tdep.h $(defs_h) $(frame_h) $(gdbcore_h) \
+	$(gdbtypes_h) $(regcache_h) $(symtab_h)
+m88knbsd-tdep.o: m88knbsd-tdep.c $(defs_h) $(osabi_h) $(nbsd_tdep_h) \
+	$(solib_svr4_h)
+m88knbsd-nat.o: m88knbsd-nat.c m88k-tdep.h $(defs_h) $(inferior_h) \
+	$(gdbcore_h) $(regcache_h)
 # OBSOLETE m88k-nat.o: m88k-nat.c
 # OBSOLETE m88k-tdep.o: m88k-tdep.c
 macrocmd.o: macrocmd.c $(defs_h) $(macrotab_h) $(macroexp_h) $(macroscope_h) \
