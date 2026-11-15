@@ -1,6 +1,6 @@
 #	$NetBSD$
 #
-# Options/devices that all mvme88ks should have
+# Options/devices that all luna88ks should have
 #
 
 machine		luna88k m88k
