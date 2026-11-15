@@ -422,13 +422,6 @@ NOPIC=		# defined
 .endif
 
 #
-# gdb on m88k is not ready for prime-time.
-#
-.if ${MACHINE_ARCH} == "m88k"
-MKGDB=		no
-.endif
-
-#
 # The hppa port is incomplete.
 #
 .if ${MACHINE_ARCH} == "hppa"
