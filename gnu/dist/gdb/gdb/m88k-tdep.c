@@ -72,7 +72,7 @@ m88k_register_name (int regnum)
    register REGNUM. */
 
 static struct type *
-m88k_register_type (struct gdbarch *gdbarch, int regnum)
+m88k_register_type (int regnum)
 {
   /* SXIP, SNIP, SFIP and R1 contain code addresses.  */
   if ((regnum >= M88K_SXIP_REGNUM && regnum <= M88K_SFIP_REGNUM)
@@ -849,11 +849,17 @@ m88k_gdbarch_init (struct gdbarch_info info, struct gdbarch_list *arches)
 
   set_gdbarch_num_regs (gdbarch, M88K_NUM_REGS);
   set_gdbarch_register_name (gdbarch, m88k_register_name);
-  set_gdbarch_register_type (gdbarch, m88k_register_type);
+  set_gdbarch_register_virtual_type (gdbarch, m88k_register_type);
+  set_gdbarch_register_size (gdbarch, 4);
+  set_gdbarch_register_bytes (gdbarch, M88K_NUM_REGS * 4);
+  set_gdbarch_max_register_raw_size (gdbarch, 4);
+  set_gdbarch_max_register_virtual_size (gdbarch, 4);
 
   /* Register numbers of various important registers.  */
   set_gdbarch_sp_regnum (gdbarch, M88K_R31_REGNUM);
+  set_gdbarch_fp_regnum (gdbarch, M88K_R30_REGNUM);
   set_gdbarch_pc_regnum (gdbarch, M88K_SXIP_REGNUM);
+  set_gdbarch_ps_regnum (gdbarch, M88K_EPSR_REGNUM);
 
   /* Core file support.  */
   set_gdbarch_regset_from_core_section
