@@ -147,7 +147,7 @@ m88k_write_pc (CORE_ADDR pc, ptid_t ptid)
 
 
 /* The functions on this page are intended to be used to classify
-   function arguments.  */
+   function return values.  */
 
 /* Check whether TYPE is "Integral or Pointer".  */
 
@@ -201,178 +201,22 @@ m88k_floating_p (const struct type *type)
   return 0;
 }
 
-/* Check whether TYPE is "Structure or Union".  */
-
 static int
-m88k_structure_or_union_p (const struct type *type)
+m88k_pc_in_call_dummy (CORE_ADDR pc, CORE_ADDR sp, CORE_ADDR frame_address)
 {
-  switch (TYPE_CODE (type))
-    {
-    case TYPE_CODE_STRUCT:
-    case TYPE_CODE_UNION:
-      return 1;
-    default:
-      break;
-    }
-
   return 0;
 }
 
-/* Check whether TYPE has 8-byte alignment.  */
-
-static int
-m88k_8_byte_align_p (struct type *type)
+static void
+m88k_unsupported_call (void)
 {
-  if (m88k_structure_or_union_p (type))
-    {
-      int i;
-
-      for (i = 0; i < TYPE_NFIELDS (type); i++)
-	{
-	  struct type *subtype = check_typedef (TYPE_FIELD_TYPE (type, i));
-
-	  if (m88k_8_byte_align_p (subtype))
-	    return 1;
-	}
-    }
-
-  if (m88k_integral_or_pointer_p (type) || m88k_floating_p (type))
-    return (TYPE_LENGTH (type) == 8);
-
-  return 0;
+  error ("Inferior function calls and forced returns are not supported on m88k.");
 }
 
-/* Check whether TYPE can be passed in a register.  */
-
-static int
-m88k_in_register_p (struct type *type)
+static void
+m88k_store_struct_return (CORE_ADDR addr, CORE_ADDR sp)
 {
-  if (m88k_integral_or_pointer_p (type) || m88k_floating_p (type))
-    return 1;
-
-  if (m88k_structure_or_union_p (type) && TYPE_LENGTH (type) == 4)
-    return 1;
-
-  return 0;
-}
-
-static CORE_ADDR
-m88k_store_arguments (struct regcache *regcache, int nargs,
-		      struct value **args, CORE_ADDR sp)
-{
-  int num_register_words = 0;
-  int num_stack_words = 0;
-  int i;
-
-  for (i = 0; i < nargs; i++)
-    {
-      struct type *type = VALUE_TYPE (args[i]);
-      int len = TYPE_LENGTH (type);
-
-      if (m88k_integral_or_pointer_p (type) && len < 4)
-	{
-	  args[i] = value_cast (builtin_type_int32, args[i]);
-	  type = VALUE_TYPE (args[i]);
-	  len = TYPE_LENGTH (type);
-	}
-
-      if (m88k_in_register_p (type))
-	{
-	  int num_words = 0;
-
-	  if (num_register_words % 2 == 1 && m88k_8_byte_align_p (type))
-	    num_words++;
-
-	  num_words += ((len + 3) / 4);
-	  if (num_register_words + num_words <= 8)
-	    {
-	      num_register_words += num_words;
-	      continue;
-	    }
-
-	  /* We've run out of available registers.  Pass the argument
-             on the stack.  */
-	}
-
-      if (num_stack_words % 2 == 1 && m88k_8_byte_align_p (type))
-	num_stack_words++;
-
-      num_stack_words += ((len + 3) / 4);
-    }
-
-  /* Allocate stack space.  */
-  sp = align_down (sp - 32 - num_stack_words * 4, 16);
-  num_stack_words = num_register_words = 0;
-
-  for (i = 0; i < nargs; i++)
-    {
-      char *valbuf = VALUE_CONTENTS (args[i]);
-      struct type *type = VALUE_TYPE (args[i]);
-      int len = TYPE_LENGTH (type);
-      int stack_word = num_stack_words;
-
-      if (m88k_in_register_p (type))
-	{
-	  int register_word = num_register_words;
-
-	  if (register_word % 2 == 1 && m88k_8_byte_align_p (type))
-	    register_word++;
-
-	  gdb_assert (len == 4 || len == 8);
-
-	  if (register_word + len / 8 < 8)
-	    {
-	      int regnum = M88K_R2_REGNUM + register_word;
-
-	      regcache_raw_write (regcache, regnum, valbuf);
-	      if (len > 4)
-		regcache_raw_write (regcache, regnum + 1, valbuf + 4);
-
-	      num_register_words = (register_word + len / 4);
-	      continue;
-	    }
-	}
-
-      if (stack_word % 2 == -1 && m88k_8_byte_align_p (type))
-	stack_word++;
-
-      write_memory (sp + stack_word * 4, valbuf, len);
-      num_stack_words = (stack_word + (len + 3) / 4);
-    }
-
-  return sp;
-}
-
-static CORE_ADDR
-m88k_push_dummy_call (struct gdbarch *gdbarch, struct value *function,
-		      struct regcache *regcache, CORE_ADDR bp_addr, int nargs,
-		      struct value **args, CORE_ADDR sp, int struct_return,
-		      CORE_ADDR struct_addr)
-{
-  /* Set up the function arguments.  */
-  sp = m88k_store_arguments (regcache, nargs, args, sp);
-  gdb_assert (sp % 16 == 0);
-
-  /* Store return value address.  */
-  if (struct_return)
-    regcache_raw_write_unsigned (regcache, M88K_R12_REGNUM, struct_addr);
-
-  /* Store the stack pointer and return address in the appropriate
-     registers.  */
-  regcache_raw_write_unsigned (regcache, M88K_R31_REGNUM, sp);
-  regcache_raw_write_unsigned (regcache, M88K_R1_REGNUM, bp_addr);
-
-  /* Return the stack pointer.  */
-  return sp;
-}
-
-static struct frame_id
-m88k_unwind_dummy_id (struct gdbarch *arch, struct frame_info *next_frame)
-{
-  CORE_ADDR sp;
-
-  sp = frame_unwind_register_unsigned (next_frame, M88K_R31_REGNUM);
-  return frame_id_build (sp, frame_pc_unwind (next_frame));
+  m88k_unsupported_call ();
 }
 
 
@@ -873,8 +717,18 @@ m88k_gdbarch_init (struct gdbarch_info info, struct gdbarch_list *arches)
   set_gdbarch_inner_than (gdbarch, core_addr_lessthan);
 
   /* Call dummy code.  */
-  set_gdbarch_push_dummy_call (gdbarch, m88k_push_dummy_call);
-  set_gdbarch_unwind_dummy_id (gdbarch, m88k_unwind_dummy_id);
+  set_gdbarch_use_generic_dummy_frames (gdbarch, 0);
+  set_gdbarch_call_dummy_location (gdbarch, ON_STACK);
+  set_gdbarch_call_dummy_p (gdbarch, 0);
+  set_gdbarch_call_dummy_start_offset (gdbarch, 0);
+  set_gdbarch_call_dummy_length (gdbarch, 0);
+  set_gdbarch_call_dummy_breakpoint_offset_p (gdbarch, 0);
+  set_gdbarch_call_dummy_stack_adjust_p (gdbarch, 0);
+  set_gdbarch_pc_in_call_dummy (gdbarch, m88k_pc_in_call_dummy);
+  set_gdbarch_fix_call_dummy (gdbarch, generic_fix_call_dummy);
+  set_gdbarch_push_dummy_frame (gdbarch, m88k_unsupported_call);
+  set_gdbarch_pop_frame (gdbarch, m88k_unsupported_call);
+  set_gdbarch_store_struct_return (gdbarch, m88k_store_struct_return);
 
   /* Return value info */
   set_gdbarch_return_value (gdbarch, m88k_return_value);
