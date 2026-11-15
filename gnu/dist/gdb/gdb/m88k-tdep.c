@@ -287,7 +287,7 @@ struct frame_extra_info
 #define BITMASK(pos, width) (((0x1 << (width)) - 1) << (pos))
 #define EXTRACT_FIELD(val, pos, width) ((val) >> (pos) & BITMASK (0, width))
 #define	SUBU_OFFSET(x)	((unsigned)(x & 0xFFFF))
-#define	ST_OFFSET(x)	((unsigned)((x) & 0xFFFF))
+#define	ST_OFFSET(x)	(((x) & 0xfc000000) == 0xf4000000 ? 0 : ((unsigned)((x) & 0xFFFF)))
 #define	ST_SRC(x)	EXTRACT_FIELD ((x), 21, 5)
 #define	ADDU_OFFSET(x)	((unsigned)(x & 0xFFFF))
 
@@ -348,6 +348,12 @@ struct m88k_prologue_insn m88k_prologue_insn_table[] =
                                       /* br.n, bsr.n, bb0.n, or bb1.n */
   { 0xec000000, 0xfc000000, M88K_PIA_NOTE_BRANCH }, /* bcnd.n */
   { 0xf400c400, 0xfffff7e0, M88K_PIA_NOTE_BRANCH }, /* jmp.n or jsr.n */
+
+  /* Register-indexed stores with the same address as offset zero.  */
+  { 0xf400241f, 0xfc1fffff, M88K_PIA_NOTE_ST },  /* st rx,r0,sp */
+  { 0xf41f2400, 0xfc1fffff, M88K_PIA_NOTE_ST },  /* st rx,sp,r0 */
+  { 0xf400201f, 0xfc1fffff, M88K_PIA_NOTE_STD }, /* st.d rx,r0,sp */
+  { 0xf41f2000, 0xfc1fffff, M88K_PIA_NOTE_STD }, /* st.d rx,sp,r0 */
 
   /* Catch all.  Ends prologue analysis.  */
   { 0x00000000, 0x00000000, M88K_PIA_NOTE_PROLOGUE_END }
