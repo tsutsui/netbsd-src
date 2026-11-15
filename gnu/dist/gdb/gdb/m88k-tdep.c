@@ -111,11 +111,16 @@ m88k_breakpoint_from_pc (CORE_ADDR *pc, int *len)
 }
 
 static CORE_ADDR
-m88k_unwind_pc (struct gdbarch *gdbarch, struct frame_info *next_frame)
+m88k_read_pc (ptid_t ptid)
 {
-  CORE_ADDR pc;
+  CORE_ADDR pc = read_register_pid (M88K_SXIP_REGNUM, ptid);
 
-  pc = frame_unwind_register_unsigned (next_frame, M88K_SXIP_REGNUM);
+  if ((pc & 2) == 0)
+    {
+      pc = read_register_pid (M88K_SNIP_REGNUM, ptid);
+      if ((pc & 2) == 0)
+        pc = read_register_pid (M88K_SFIP_REGNUM, ptid);
+    }
   return m88k_addr_bits_remove (pc);
 }
 
@@ -728,7 +733,8 @@ m88k_gdbarch_init (struct gdbarch_info info, struct gdbarch_list *arches)
 
   set_gdbarch_addr_bits_remove (gdbarch, m88k_addr_bits_remove);
   set_gdbarch_breakpoint_from_pc (gdbarch, m88k_breakpoint_from_pc);
-  set_gdbarch_unwind_pc (gdbarch, m88k_unwind_pc);
+  set_gdbarch_decr_pc_after_break (gdbarch, 0);
+  set_gdbarch_read_pc (gdbarch, m88k_read_pc);
   set_gdbarch_write_pc (gdbarch, m88k_write_pc);
 
   set_gdbarch_function_start_offset (gdbarch, 0);
