@@ -5,6 +5,4 @@
 
 machine		luna88k m88k
 
-#options 	EXEC_AOUT	# support for exec'ing a.out
-options 	EXEC_ELF32	# support for exec'ing Elf
-options 	EXEC_SCRIPT	# support for #! scripts
+include		"arch/m88k/conf/std.m88k"	# m88k standard options
