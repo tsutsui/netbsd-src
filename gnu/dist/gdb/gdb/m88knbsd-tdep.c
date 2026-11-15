@@ -20,59 +20,34 @@
    Boston, MA 02111-1307, USA.  */
 
 #include "defs.h"
-#include "arch-utils.h"
 #include "osabi.h"
 
-#include "m88k-tdep.h"
+#include "nbsd-tdep.h"
 #include "symtab.h"
 #include "symfile.h"
 #include "objfiles.h"
 #include "solib-svr4.h"
 
-/* OpenBSD ELF.  */
+/* NetBSD ELF.  */
 
 static void
-m88kbsd_elf_init_abi (struct gdbarch_info info, struct gdbarch *gdbarch)
+m88knbsd_init_abi (struct gdbarch_info info, struct gdbarch *gdbarch)
 {
-  /* OpenBSD ELF uses SVR4-style shared libraries.  */
+  /* NetBSD ELF uses SVR4-style shared libraries.  */
   set_gdbarch_in_solib_call_trampoline (gdbarch, in_plt_section);
   set_solib_svr4_fetch_link_map_offsets
-    (gdbarch, svr4_ilp32_fetch_link_map_offsets);
+    (gdbarch, nbsd_ilp32_solib_svr4_fetch_link_map_offsets);
 }
 
 
-static enum gdb_osabi
-m88kbsd_aout_osabi_sniffer (bfd *abfd)
-{
-  if (strcmp (bfd_get_target (abfd), "a.out-m88k-openbsd") == 0)
-    return GDB_OSABI_NETBSD_AOUT;
-
-  return GDB_OSABI_UNKNOWN;
-}
-
-static enum gdb_osabi
-m88kbsd_core_osabi_sniffer (bfd *abfd)
-{
-  if (strcmp (bfd_get_target (abfd), "netbsd-core") == 0)
-    return GDB_OSABI_NETBSD_AOUT;
-
-  return GDB_OSABI_UNKNOWN;
-}
 
 
 /* Provide a prototype to silence -Wmissing-prototypes.  */
-void _initialize_m88kbsd_tdep (void);
+void _initialize_m88knbsd_tdep (void);
 
 void
-_initialize_m88kbsd_tdep (void)
+_initialize_m88knbsd_tdep (void)
 {
-  gdbarch_register_osabi_sniffer (bfd_arch_m88k, bfd_target_aout_flavour,
-				  m88kbsd_aout_osabi_sniffer);
-
-  /* BFD doesn't set a flavour for NetBSD style a.out core files.  */
-  gdbarch_register_osabi_sniffer (bfd_arch_m88k, bfd_target_unknown_flavour,
-				  m88kbsd_core_osabi_sniffer);
-
-  gdbarch_register_osabi (bfd_arch_m88k, 0, GDB_OSABI_OPENBSD_ELF,
-			  m88kbsd_elf_init_abi);
+  gdbarch_register_osabi (bfd_arch_m88k, GDB_OSABI_NETBSD_ELF,
+                          m88knbsd_init_abi);
 }

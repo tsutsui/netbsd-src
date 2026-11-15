@@ -26,6 +26,7 @@
 #include "gdbcore.h"
 #include "gdbtypes.h"
 #include "inferior.h"
+#include "osabi.h"
 #include "regcache.h"
 #include "symtab.h"
 #include "value.h"
@@ -627,18 +628,32 @@ m88k_frame_base_address (struct frame_info *fi)
 
 
 
+struct gdbarch_tdep
+{
+  enum gdb_osabi osabi;
+};
+
 static struct gdbarch *
 m88k_gdbarch_init (struct gdbarch_info info, struct gdbarch_list *arches)
 {
   struct gdbarch *gdbarch;
+  struct gdbarch_tdep *tdep;
+  enum gdb_osabi osabi = GDB_OSABI_UNKNOWN;
+
+  if (info.abfd != NULL)
+    osabi = gdbarch_lookup_osabi (info.abfd);
 
   /* If there is already a candidate, use it.  */
-  arches = gdbarch_list_lookup_by_info (arches, &info);
-  if (arches != NULL)
-    return arches->gdbarch;
+  for (arches = gdbarch_list_lookup_by_info (arches, &info);
+       arches != NULL;
+       arches = gdbarch_list_lookup_by_info (arches->next, &info))
+    if (gdbarch_tdep (arches->gdbarch)->osabi == osabi)
+      return arches->gdbarch;
 
   /* Allocate space for the new architecture.  */
-  gdbarch = gdbarch_alloc (&info, NULL);
+  tdep = (struct gdbarch_tdep *) xmalloc (sizeof (struct gdbarch_tdep));
+  tdep->osabi = osabi;
+  gdbarch = gdbarch_alloc (&info, tdep);
 
   /* There is no real `long double'.  */
   set_gdbarch_long_double_bit (gdbarch, 64);
@@ -707,7 +722,8 @@ m88k_gdbarch_init (struct gdbarch_info info, struct gdbarch_list *arches)
   set_gdbarch_get_saved_register (gdbarch, m88k_get_saved_register);
 
   /* Hook in ABI-specific overrides, if they have been registered.  */
-  gdbarch_init_osabi (info, gdbarch);
+  if (osabi != GDB_OSABI_UNKNOWN)
+    gdbarch_init_osabi (info, gdbarch, osabi);
 
   return gdbarch;
 }
