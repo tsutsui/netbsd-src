@@ -23,14 +23,12 @@
 #include "arch-utils.h"
 #include "dis-asm.h"
 #include "frame.h"
-#include "frame-base.h"
-#include "frame-unwind.h"
 #include "gdbcore.h"
 #include "gdbtypes.h"
+#include "inferior.h"
 #include "regcache.h"
 #include "regset.h"
 #include "symtab.h"
-#include "trad-frame.h"
 #include "value.h"
 
 #include "gdb_assert.h"
@@ -260,17 +258,21 @@ m88k_store_return_value (struct type *type, char *valbuf)
 
 /* Default frame unwinder.  */
 
-struct m88k_frame_cache
+struct m88k_saved_reg
 {
-  /* Base address.  */
-  CORE_ADDR base;
-  CORE_ADDR pc;
+  CORE_ADDR addr;
+};
 
+struct m88k_prologue
+{
   int sp_offset;
   int fp_offset;
+  struct m88k_saved_reg *saved_regs;
+};
 
-  /* Table of saved registers.  */
-  struct trad_frame_saved_reg *saved_regs;
+struct frame_extra_info
+{
+  CORE_ADDR locals_address;
 };
 
 /* Prologue analysis.  */
@@ -354,7 +356,7 @@ struct m88k_prologue_insn m88k_prologue_insn_table[] =
 
 static CORE_ADDR
 m88k_analyze_prologue (CORE_ADDR pc, CORE_ADDR limit,
-		       struct m88k_frame_cache *cache)
+		       struct m88k_prologue *cache)
 {
   CORE_ADDR end = limit;
 
@@ -362,9 +364,9 @@ m88k_analyze_prologue (CORE_ADDR pc, CORE_ADDR limit,
   if (cache == NULL)
     {
       size_t sizeof_saved_regs =
-	(M88K_R31_REGNUM + 1) * sizeof (struct trad_frame_saved_reg);
+	(M88K_R31_REGNUM + 1) * sizeof (struct m88k_saved_reg);
 
-      cache = alloca (sizeof (struct m88k_frame_cache));
+      cache = alloca (sizeof (struct m88k_prologue));
       cache->saved_regs = alloca (sizeof_saved_regs);
 
       /* We only initialize the members we care about.  */
@@ -473,145 +475,150 @@ m88k_skip_prologue (CORE_ADDR pc)
   return m88k_analyze_prologue (pc, pc + m88k_max_prologue_size, NULL);
 }
 
-struct m88k_frame_cache *
-m88k_frame_cache (struct frame_info *next_frame, void **this_cache)
+static CORE_ADDR m88k_frame_saved_pc (struct frame_info *);
+
+static CORE_ADDR
+m88k_frame_register (struct frame_info *fi, int regnum)
 {
-  struct m88k_frame_cache *cache;
-  CORE_ADDR frame_sp;
+  char buf[4];
 
-  if (*this_cache)
-    return *this_cache;
+  get_saved_register (buf, NULL, NULL, fi, regnum, NULL);
+  return extract_unsigned_integer (buf, 4);
+}
 
-  cache = FRAME_OBSTACK_ZALLOC (struct m88k_frame_cache);
-  cache->saved_regs = trad_frame_alloc_saved_regs (next_frame);
-  cache->fp_offset = -1;
+static void
+m88k_init_extra_frame_info (int fromleaf, struct frame_info *fi)
+{
+  struct m88k_prologue prologue;
+  struct m88k_saved_reg saved_regs[M88K_R31_REGNUM + 1];
+  CORE_ADDR start_pc, limit, frame_sp, entry_sp, locals_address;
+  int regnum;
 
-  cache->pc = frame_func_unwind (next_frame);
-  if (cache->pc != 0)
-    {
-      CORE_ADDR addr_in_block = frame_unwind_address_in_block (next_frame);
-      m88k_analyze_prologue (cache->pc, addr_in_block, cache);
-    }
+  if (fi->saved_regs != NULL)
+    return;
+
+  if (fi->next != NULL)
+    fi->pc = m88k_frame_saved_pc (fi->next);
+  limit = fi->pc;
+  if (fi->next != NULL && limit != 0)
+    limit--;
+  start_pc = get_pc_function_start (limit);
+
+  prologue.sp_offset = 0;
+  prologue.fp_offset = -1;
+  prologue.saved_regs = saved_regs;
+  for (regnum = 0; regnum <= M88K_R31_REGNUM; regnum++)
+    saved_regs[regnum].addr = -1;
+  if (start_pc != 0)
+    m88k_analyze_prologue (start_pc,
+                          min (limit, start_pc + m88k_max_prologue_size),
+                          &prologue);
 
   /* Calculate the stack pointer used in the prologue.  */
-  if (cache->fp_offset != -1)
-    {
-      CORE_ADDR fp;
-
-      fp = frame_unwind_register_unsigned (next_frame, M88K_R30_REGNUM);
-      frame_sp = fp - cache->fp_offset;
-    }
+  if (prologue.fp_offset != -1)
+    frame_sp = m88k_frame_register (fi, M88K_R30_REGNUM)
+      - prologue.fp_offset;
   else
     {
       /* If we know where the return address is saved, we can take a
          solid guess at what the frame pointer should be.  */
-      if (cache->saved_regs[M88K_R1_REGNUM].addr != -1)
-	cache->fp_offset = cache->saved_regs[M88K_R1_REGNUM].addr - 4;
-      frame_sp = frame_unwind_register_unsigned (next_frame, M88K_R31_REGNUM);
+      if (saved_regs[M88K_R1_REGNUM].addr != (CORE_ADDR) -1)
+        prologue.fp_offset = saved_regs[M88K_R1_REGNUM].addr - 4;
+      frame_sp = m88k_frame_register (fi, M88K_R31_REGNUM);
     }
 
-  /* Now that we know the stack pointer, adjust the location of the
-     saved registers.  */
-  {
-    int regnum;
+  entry_sp = frame_sp - prologue.sp_offset;
+  locals_address = 0;
+  if (prologue.fp_offset != -1)
+    locals_address = frame_sp + prologue.fp_offset;
 
-    for (regnum = M88K_R0_REGNUM; regnum < M88K_R31_REGNUM; regnum ++)
-      if (cache->saved_regs[regnum].addr != -1)
-	cache->saved_regs[regnum].addr += frame_sp;
-  }
+  fi->extra_info = (struct frame_extra_info *)
+    frame_obstack_alloc (sizeof (struct frame_extra_info));
+  fi->extra_info->locals_address = locals_address;
 
-  /* Calculate the frame's base.  */
-  cache->base = frame_sp - cache->sp_offset;
-  trad_frame_set_value (cache->saved_regs, M88K_R31_REGNUM, cache->base);
+  /* SP is a value in the old frame interface; other entries are addresses.  */
+  frame_saved_regs_zalloc (fi);
+  for (regnum = M88K_R0_REGNUM; regnum < M88K_R31_REGNUM; regnum++)
+    if (saved_regs[regnum].addr != (CORE_ADDR) -1)
+      fi->saved_regs[regnum] = frame_sp + saved_regs[regnum].addr;
+  fi->saved_regs[M88K_R31_REGNUM] = entry_sp;
 
   /* Identify SXIP with the return address in R1.  */
-  cache->saved_regs[M88K_SXIP_REGNUM] = cache->saved_regs[M88K_R1_REGNUM];
-
-  *this_cache = cache;
-  return cache;
+  fi->saved_regs[M88K_SXIP_REGNUM] = fi->saved_regs[M88K_R1_REGNUM];
+  fi->frame = entry_sp;
 }
 
 static void
-m88k_frame_this_id (struct frame_info *next_frame, void **this_cache,
-		    struct frame_id *this_id)
+m88k_frame_init_saved_regs (struct frame_info *fi)
 {
-  struct m88k_frame_cache *cache = m88k_frame_cache (next_frame, this_cache);
+  if (fi->saved_regs == NULL)
+    m88k_init_extra_frame_info (0, fi);
+}
 
-  /* This marks the outermost frame.  */
-  if (cache->base == 0)
-    return;
+static CORE_ADDR
+m88k_frame_chain (struct frame_info *fi)
+{
+  m88k_frame_init_saved_regs (fi);
+  return fi->frame;
+}
 
-  (*this_id) = frame_id_build (cache->base, cache->pc);
+static CORE_ADDR
+m88k_frame_saved_pc (struct frame_info *fi)
+{
+  m88k_frame_init_saved_regs (fi);
+  if (fi->saved_regs[M88K_R1_REGNUM] != 0)
+    return m88k_addr_bits_remove
+      (read_memory_unsigned_integer (fi->saved_regs[M88K_R1_REGNUM], 4));
+  return m88k_addr_bits_remove (m88k_frame_register (fi, M88K_R1_REGNUM));
 }
 
 static void
-m88k_frame_prev_register (struct frame_info *next_frame, void **this_cache,
-			  int regnum, int *optimizedp,
-			  enum lval_type *lvalp, CORE_ADDR *addrp,
-			  int *realnump, void *valuep)
+m88k_get_saved_register (char *raw_buffer, int *optimizedp, CORE_ADDR *addrp,
+                         struct frame_info *fi, int regnum,
+                         enum lval_type *lvalp)
 {
-  struct m88k_frame_cache *cache = m88k_frame_cache (next_frame, this_cache);
-
-  if (regnum == M88K_SNIP_REGNUM || regnum == M88K_SFIP_REGNUM)
+  if (fi != NULL && fi->next != NULL
+      && regnum >= M88K_SXIP_REGNUM && regnum <= M88K_SFIP_REGNUM)
     {
-      if (valuep)
-	{
-	  CORE_ADDR pc;
+      CORE_ADDR pc = m88k_frame_saved_pc (fi->next);
 
-	  trad_frame_get_prev_register (next_frame, cache->saved_regs,
-					M88K_SXIP_REGNUM, optimizedp,
-					lvalp, addrp, realnump, valuep);
-
-	  pc = extract_unsigned_integer (valuep, 4);
-	  if (regnum == M88K_SFIP_REGNUM)
-	    pc += 4;
-	  store_unsigned_integer (valuep, 4, pc + 4);
-	}
-
-      /* It's a computed value.  */
-      *optimizedp = 0;
-      *lvalp = not_lval;
-      *addrp = 0;
-      *realnump = -1;
+      pc += (regnum - M88K_SXIP_REGNUM) * 4;
+      if (raw_buffer != NULL)
+        store_unsigned_integer (raw_buffer, 4, pc);
+      if (optimizedp != NULL)
+        *optimizedp = 0;
+      if (lvalp != NULL)
+        *lvalp = not_lval;
+      if (addrp != NULL)
+        *addrp = 0;
       return;
     }
 
-  trad_frame_get_prev_register (next_frame, cache->saved_regs, regnum,
-				optimizedp, lvalp, addrp, realnump, valuep);
+  generic_unwind_get_saved_register (raw_buffer, optimizedp, addrp,
+                                    fi, regnum, lvalp);
 }
-
-static const struct frame_unwind m88k_frame_unwind =
-{
-  NORMAL_FRAME,
-  m88k_frame_this_id,
-  m88k_frame_prev_register
-};
-
-static const struct frame_unwind *
-m88k_frame_sniffer (struct frame_info *next_frame)
-{
-  return &m88k_frame_unwind;
-}
-
 
 static CORE_ADDR
-m88k_frame_base_address (struct frame_info *next_frame, void **this_cache)
+m88k_saved_pc_after_call (struct frame_info *fi)
 {
-  struct m88k_frame_cache *cache = m88k_frame_cache (next_frame, this_cache);
+  return m88k_addr_bits_remove (read_register (M88K_R1_REGNUM));
+}
 
-  if (cache->fp_offset != -1)
-    return cache->base + cache->sp_offset + cache->fp_offset;
-
+static int
+m88k_frameless_function_invocation (struct frame_info *fi)
+{
   return 0;
 }
 
-static const struct frame_base m88k_frame_base =
+
+
+static CORE_ADDR
+m88k_frame_base_address (struct frame_info *fi)
 {
-  &m88k_frame_unwind,
-  m88k_frame_base_address,
-  m88k_frame_base_address,
-  m88k_frame_base_address
-};
+  m88k_frame_init_saved_regs (fi);
+  return fi->extra_info->locals_address;
+}
+
 
 
 /* Core file support.  */
@@ -724,12 +731,23 @@ m88k_gdbarch_init (struct gdbarch_info info, struct gdbarch_list *arches)
   set_gdbarch_unwind_pc (gdbarch, m88k_unwind_pc);
   set_gdbarch_write_pc (gdbarch, m88k_write_pc);
 
-  frame_base_set_default (gdbarch, &m88k_frame_base);
+  set_gdbarch_function_start_offset (gdbarch, 0);
+  set_gdbarch_frame_args_skip (gdbarch, 0);
+  set_gdbarch_frame_num_args (gdbarch, frame_num_args_unknown);
+  set_gdbarch_frame_chain (gdbarch, m88k_frame_chain);
+  set_gdbarch_frame_chain_valid (gdbarch, generic_func_frame_chain_valid);
+  set_gdbarch_frame_saved_pc (gdbarch, m88k_frame_saved_pc);
+  set_gdbarch_frame_init_saved_regs (gdbarch, m88k_frame_init_saved_regs);
+  set_gdbarch_init_extra_frame_info (gdbarch, m88k_init_extra_frame_info);
+  set_gdbarch_frameless_function_invocation
+    (gdbarch, m88k_frameless_function_invocation);
+  set_gdbarch_frame_args_address (gdbarch, m88k_frame_base_address);
+  set_gdbarch_frame_locals_address (gdbarch, m88k_frame_base_address);
+  set_gdbarch_saved_pc_after_call (gdbarch, m88k_saved_pc_after_call);
+  set_gdbarch_get_saved_register (gdbarch, m88k_get_saved_register);
 
   /* Hook in ABI-specific overrides, if they have been registered.  */
   gdbarch_init_osabi (info, gdbarch);
-
-  frame_unwind_append_sniffer (gdbarch, m88k_frame_sniffer);
 
   return gdbarch;
 }
