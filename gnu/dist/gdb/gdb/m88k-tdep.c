@@ -377,6 +377,7 @@ m88k_analyze_prologue (CORE_ADDR pc, CORE_ADDR limit,
       /* We only initialize the members we care about.  */
       cache->saved_regs[M88K_R1_REGNUM].addr = -1;
       cache->fp_offset = -1;
+      cache->sp_offset = 0;
     }
 
   while (pc < limit)
