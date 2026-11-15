@@ -220,59 +220,42 @@ m88k_store_struct_return (CORE_ADDR addr, CORE_ADDR sp)
 }
 
 
-/* Determine, for architecture GDBARCH, how a return value of TYPE
-   should be returned.  If it is supposed to be returned in registers,
-   and READBUF is non-zero, read the appropriate value from REGCACHE,
-   and copy it into READBUF.  If WRITEBUF is non-zero, write the value
-   from WRITEBUF into REGCACHE.  */
+/* Determine whether TYPE should be returned using the structure
+   convention.  */
 
-static enum return_value_convention
-m88k_return_value (struct gdbarch *gdbarch, struct type *type,
-		   struct regcache *regcache, void *readbuf,
-		   const void *writebuf)
+static int
+m88k_use_struct_convention (int gcc_p, struct type *type)
+{
+  return (!m88k_integral_or_pointer_p (type) && !m88k_floating_p (type));
+}
+
+static void
+m88k_extract_return_value (struct type *type, char *regbuf, char *valbuf)
 {
   int len = TYPE_LENGTH (type);
-  char buf[8];
+  int offset = M88K_R2_REGNUM * 4;
 
-  if (!m88k_integral_or_pointer_p (type) && !m88k_floating_p (type))
-    return RETURN_VALUE_STRUCT_CONVENTION;
+  /* Read the contents of R2 and (if necessary) R3.  */
+  gdb_assert (len <= 4 || len == 8);
+  if (len < 4)
+    offset += 4 - len;
+  /* Just stripping off any unused bytes should preserve the
+     signed-ness just fine.  */
+  memcpy (valbuf, regbuf + offset, len);
+}
 
-  if (readbuf)
-    {
-      /* Read the contents of R2 and (if necessary) R3.  */
-      regcache_cooked_read (regcache, M88K_R2_REGNUM, buf);
-      if (len > 4)
-	{
-	  regcache_cooked_read (regcache, M88K_R3_REGNUM, buf + 4);
-	  gdb_assert (len == 8);
-	  memcpy (readbuf, buf, len);
-	}
-      else
-	{
-	  /* Just stripping off any unused bytes should preserve the
-             signed-ness just fine.  */
-	  memcpy (readbuf, buf + 4 - len, len);
-	}
-    }
+static void
+m88k_store_return_value (struct type *type, char *valbuf)
+{
+  int len = TYPE_LENGTH (type);
+  int offset = M88K_R2_REGNUM * 4;
 
-  if (writebuf)
-    {
-      /* Read the contents to R2 and (if necessary) R3.  */
-      if (len > 4)
-	{
-	  gdb_assert (len == 8);
-	  memcpy (buf, writebuf, 8);
-	  regcache_cooked_write (regcache, M88K_R3_REGNUM, buf + 4);
-	}
-      else
-	{
-	  /* ??? Do we need to do any sign-extension here?  */
-	  memcpy (buf + 4 - len, writebuf, len);
-	}
-      regcache_cooked_write (regcache, M88K_R2_REGNUM, buf);
-    }
-
-  return RETURN_VALUE_REGISTER_CONVENTION;
+  gdb_assert (len <= 4 || len == 8);
+  if (len < 4)
+    offset += 4 - len;
+  /* Write the contents to R2 and (if necessary) R3.  */
+  /* ??? Do we need to do any sign-extension here?  */
+  write_register_bytes (offset, valbuf, len);
 }
 
 /* Default frame unwinder.  */
@@ -731,7 +714,10 @@ m88k_gdbarch_init (struct gdbarch_info info, struct gdbarch_list *arches)
   set_gdbarch_store_struct_return (gdbarch, m88k_store_struct_return);
 
   /* Return value info */
-  set_gdbarch_return_value (gdbarch, m88k_return_value);
+  set_gdbarch_use_struct_convention (gdbarch, m88k_use_struct_convention);
+  set_gdbarch_deprecated_extract_return_value (gdbarch,
+                                             m88k_extract_return_value);
+  set_gdbarch_deprecated_store_return_value (gdbarch, m88k_store_return_value);
 
   set_gdbarch_addr_bits_remove (gdbarch, m88k_addr_bits_remove);
   set_gdbarch_breakpoint_from_pc (gdbarch, m88k_breakpoint_from_pc);
