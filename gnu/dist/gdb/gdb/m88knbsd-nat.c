@@ -29,6 +29,7 @@
 #include <machine/reg.h>
 
 #include "m88k-tdep.h"
+#include "gdbcore.h"
 
 /* Supply the general-purpose registers stored in GREGS to the register cache.  */
 
@@ -109,3 +110,46 @@ store_inferior_registers (int regnum)
 }
 
 
+/* Core file support.  */
+
+static void
+m88knbsd_fetch_core_registers (char *core_reg_sect, unsigned core_reg_size,
+                              int which, CORE_ADDR ignore)
+{
+  if (which != 0)
+    return;
+  if (core_reg_size < sizeof (struct reg))
+    {
+      warning ("Wrong size register set in core file.");
+      return;
+    }
+  m88kbsd_supply_gregset (core_reg_sect);
+}
+
+static struct core_fns m88knbsd_core_fns =
+{
+  bfd_target_unknown_flavour,
+  default_check_format,
+  default_core_sniffer,
+  m88knbsd_fetch_core_registers,
+  NULL
+};
+
+static struct core_fns m88knbsd_elfcore_fns =
+{
+  bfd_target_elf_flavour,
+  default_check_format,
+  default_core_sniffer,
+  m88knbsd_fetch_core_registers,
+  NULL
+};
+
+/* Provide a prototype to silence -Wmissing-prototypes.  */
+void _initialize_m88knbsd_nat (void);
+
+void
+_initialize_m88knbsd_nat (void)
+{
+  add_core_fns (&m88knbsd_core_fns);
+  add_core_fns (&m88knbsd_elfcore_fns);
+}

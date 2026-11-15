@@ -27,7 +27,6 @@
 #include "gdbtypes.h"
 #include "inferior.h"
 #include "regcache.h"
-#include "regset.h"
 #include "symtab.h"
 #include "value.h"
 
@@ -626,47 +625,6 @@ m88k_frame_base_address (struct frame_info *fi)
 
 
 
-/* Core file support.  */
-
-/* Supply register REGNUM from the buffer specified by GREGS and LEN
-   in the general-purpose register set REGSET to register cache
-   REGCACHE.  If REGNUM is -1, do this for all registers in REGSET.  */
-
-static void
-m88k_supply_gregset (const struct regset *regset,
-		     struct regcache *regcache,
-		     int regnum, const void *gregs, size_t len)
-{
-  const char *regs = gregs;
-  int i;
-
-  for (i = 0; i < M88K_NUM_REGS; i++)
-    {
-      if (regnum == i || regnum == -1)
-	regcache_raw_supply (regcache, i, regs + i * 4);
-    }
-}
-
-/* Motorola 88000 register set.  */
-
-static struct regset m88k_gregset =
-{
-  NULL,
-  m88k_supply_gregset
-};
-
-/* Return the appropriate register set for the core section identified
-   by SECT_NAME and SECT_SIZE.  */
-
-static const struct regset *
-m88k_regset_from_core_section (struct gdbarch *gdbarch,
-			       const char *sect_name, size_t sect_size)
-{
-  if (strcmp (sect_name, ".reg") == 0 && sect_size >= M88K_NUM_REGS * 4)
-    return &m88k_gregset;
-
-  return NULL;
-}
 
 
 static struct gdbarch *
@@ -699,10 +657,6 @@ m88k_gdbarch_init (struct gdbarch_info info, struct gdbarch_list *arches)
   set_gdbarch_fp_regnum (gdbarch, M88K_R30_REGNUM);
   set_gdbarch_pc_regnum (gdbarch, M88K_SXIP_REGNUM);
   set_gdbarch_ps_regnum (gdbarch, M88K_EPSR_REGNUM);
-
-  /* Core file support.  */
-  set_gdbarch_regset_from_core_section
-    (gdbarch, m88k_regset_from_core_section);
 
   set_gdbarch_print_insn (gdbarch, print_insn_m88k);
 
