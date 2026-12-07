@@ -56,3 +56,4 @@
 ./usr/include/luna88k/varargs.h			comp-c-include
 ./usr/include/luna88k/vmparam.h			comp-c-include
 ./usr/include/luna88k/wchar_limits.h		comp-c-include
+./usr/include/luna88k/xpio.h			comp-c-include

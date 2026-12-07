@@ -31,6 +31,11 @@ device siotty: tty
 attach siotty at sio
 file	arch/luna88k/dev/siotty.c			siotty needs-flag
 
+# HD647180X I/O processor
+device xp
+attach xp at mainbus
+file arch/luna88k/dev/xp.c				xp
+
 device ws: wskbddev,wsmousedev
 attach ws at sio
 file arch/luna88k/dev/lunaws.c				ws

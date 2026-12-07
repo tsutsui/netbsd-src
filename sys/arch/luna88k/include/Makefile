@@ -51,6 +51,7 @@ INCS=	ansi.h \
 	types.h \
 	varargs.h \
 	vmparam.h \
-	wchar_limits.h
+	wchar_limits.h \
+	xpio.h
 
 .include <bsd.kinc.mk>
