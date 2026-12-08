@@ -259,7 +259,6 @@ int
 _rtld_relocate_plt_lazy(const Obj_Entry *obj)
 {
 
-	/* Relocate the OpenBSD lazy continuation before MI forces eager. */
 	return relocate_plt(obj, false);
 }
 
@@ -280,7 +279,6 @@ _rtld_setup_pltgot(const Obj_Entry *obj)
 
 /*
  * Adapted from OpenBSD _dl_bind. reloff is a byte offset into JMPREL.
- * Retained for upstream correspondence. MI currently forces eager on m88k.
  * GOT remains writable, following NetBSD; no OpenBSD GOT re-protection lock.
  */
 caddr_t

@@ -187,8 +187,7 @@ _rtld_relocate_objects(Obj_Entry *first, bool bind_now)
 		dbg(("doing lazy PLT binding"));
 		if (_rtld_relocate_plt_lazy(obj) < 0)
 			ok = 0;
-#if defined(__hppa__) || defined(__m88k__)
-	/* m88k lazy code is retained; runtime enabling needs SL-D007 review. */
+#if defined(__hppa__)
 		bind_now = 1;
 #endif
 #if defined(__i386__) || defined(__arm__) || defined(__hppa__) \

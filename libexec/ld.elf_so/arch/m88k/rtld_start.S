@@ -101,8 +101,6 @@ ASENTRY(.rtld_start)
  * to the resolved address with r1 restored.
  *
  * Retained OpenBSD _dl_bind_start frame, adapted to NetBSD Obj_Entry/binder.
- * MI forces eager binding on m88k, so this is not an active runtime path.
- * Enabling lazy binding requires the follow-up runtime review in SL-D007.
  */
 #define	OBJECT_OFFSET	(4 * 1)
 #define	R11_OFFSET	(4 * 2)
