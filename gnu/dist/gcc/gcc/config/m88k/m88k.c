@@ -1024,22 +1024,6 @@ legitimize_operand (op, mode)
 {
   rtx temp;
   REAL_VALUE_TYPE r;
-  union {
-    long l[2];
-    struct {				/* IEEE double precision format */
-      unsigned sign	 :  1;
-      unsigned exponent  : 11;
-      unsigned mantissa1 : 20;
-      unsigned mantissa2;
-    } d;
-    struct {				/* IEEE double format to quick check */
-      unsigned sign	 :  1;		/* if it fits in a float */
-      unsigned exponent1 :  4;
-      unsigned exponent2 :  7;
-      unsigned mantissa1 : 20;
-      unsigned mantissa2;
-    } s;
-  } u;
 
   if (GET_CODE (op) == REG || mode != DFmode)
     return op;
@@ -1047,13 +1031,14 @@ legitimize_operand (op, mode)
   if (GET_CODE (op) == CONST_DOUBLE)
     {
       REAL_VALUE_FROM_CONST_DOUBLE (r, op);
-      REAL_VALUE_TO_TARGET_DOUBLE (r, u.l);
-      if (u.d.exponent != 0x7ff /* NaN */
-	  && u.d.mantissa2 == 0 /* Mantissa fits */
-	  && (u.s.exponent1 == 0x8 || u.s.exponent1 == 0x7) /* Exponent fits */
-	  && (temp = simplify_unary_operation (FLOAT_TRUNCATE, SFmode,
-					       op, mode)) != 0)
-	return gen_rtx_FLOAT_EXTEND (mode, force_reg (SFmode, temp));
+      if (!REAL_VALUE_ISNAN (r) && !REAL_VALUE_ISINF (r)
+	  && real_exponent (&r) >= ieee_single_format.emin
+	  && exact_real_truncate (SFmode, &r))
+	{
+	  r = real_value_truncate (SFmode, r);
+	  temp = CONST_DOUBLE_FROM_REAL_VALUE (r, SFmode);
+	  return gen_rtx_FLOAT_EXTEND (mode, force_reg (SFmode, temp));
+	}
     }
   else if (register_operand (op, mode))
     return op;
