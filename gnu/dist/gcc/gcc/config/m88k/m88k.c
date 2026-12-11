@@ -194,10 +194,10 @@ classify_integer (mode, value)
     return m88k_or_lo16;
   else if (mode == QImode)
     return m88k_or_lo8;
-  else if ((value & 0xffff) == 0)
-    return m88k_oru_hi16;
   else if (integer_ok_for_set (value))
     return m88k_set;
+  else if ((value & 0xffff) == 0)
+    return m88k_oru_hi16;
   else
     return m88k_oru_or;
 }
