@@ -94,6 +94,10 @@ typedef struct {
 	__fpregset_t	__fpregs __attribute__((__aligned__(16)));
 } mcontext_t;
 
+/* Machine-dependent uc_flags for alternate signal stack state. */
+#define _UC_SETSTACK		0x00010000
+#define _UC_CLRSTACK		0x00020000
+
 #define _UC_UCONTEXT_ALIGN	(~0xf)
 
 #define _UC_MACHINE_SP(uc)	((uc)->uc_mcontext.__gregs[_REG_R31])

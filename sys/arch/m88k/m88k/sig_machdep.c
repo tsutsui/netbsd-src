@@ -187,6 +187,8 @@ sendsig(const ksiginfo_t *ksi, const sigset_t *mask)
 	sf.sf_uc.uc_sigmask = *mask;
 	sf.sf_uc.uc_link = NULL;
 	memset(&sf.sf_uc.uc_stack, 0, sizeof(sf.sf_uc.uc_stack));
+	sf.sf_uc.uc_flags |= (p->p_sigctx.ps_sigstk.ss_flags & SS_ONSTACK)
+	    ? _UC_SETSTACK : _UC_CLRSTACK;
 	cpu_getmcontext(l, &sf.sf_uc.uc_mcontext, &sf.sf_uc.uc_flags);
 
 	if (copyout((caddr_t)&sf, (caddr_t)fp, sizeof sf) != 0) {
@@ -285,6 +287,7 @@ cpu_setmcontext(l, mcp, flags)
 	const mcontext_t *mcp;
 	unsigned int flags;
 {
+	struct proc *p = l->l_proc;
 	struct trapframe *tf = l->l_md.md_tf;
 	const __greg_t *gr = mcp->__gregs;
 	register_t pc, npc, epsr, fpsr, fpcr;
@@ -297,7 +300,7 @@ cpu_setmcontext(l, mcp, flags)
 	int i;
 
 	if ((flags & _UC_CPU) == 0)
-		return 0;
+		goto restore_stack;
 
 	/* Phase A: validate and prepare the return pipeline in local state. */
 	pc = gr[_REG_PC];
@@ -347,6 +350,12 @@ cpu_setmcontext(l, mcp, flags)
 #endif
 	m88k_write_fpsr(fpsr);
 	m88k_write_fpcr(fpcr);
+
+ restore_stack:
+	if (flags & _UC_SETSTACK)
+		p->p_sigctx.ps_sigstk.ss_flags |= SS_ONSTACK;
+	if (flags & _UC_CLRSTACK)
+		p->p_sigctx.ps_sigstk.ss_flags &= ~SS_ONSTACK;
 
 	return 0;
 }
