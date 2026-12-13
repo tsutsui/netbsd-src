@@ -40,8 +40,9 @@
  * by restoring registers from the stack.  The previous signal state is
  * neither saved nor restored.
  *
- * For m88k, we define our jmp_buf length to be the size of 21 (_JBLEN) longs.
- * The buffer layout is as follows:
+ * On m88k, jmp_buf contains _JBLEN longs (see <machine/setjmp.h>).
+ *
+ * The buffer layout used by _setjmp and _longjmp is as follows:
  *
  * jmp_buf[0]		return address
  * jmp_buf[1]		unused

@@ -1,4 +1,4 @@
-/* $OpenBSD: setjmp.S,v 1.9 2005/08/07 16:40:14 espie Exp $ */
+/* $OpenBSD: setjmp.S,v 1.16 2016/09/22 18:23:58 guenther Exp $ */
 /*-
  * Copyright (c) 2002 Steve Murphree, Jr.
  * All rights reserved.
@@ -31,37 +31,33 @@
 
 #include "SYS.h"
 
+#define	JMP_MASK	84
+
 /*
  * C library -- setjmp, longjmp
  *
  *	longjmp(a,v)
- * will generate a "return(v)" from
- * the last call to
+ * will generate a "return(v)" from the last call to
  *	setjmp(a)
- * by restoring registers from the stack,
- * and a struct sigcontext, see <signal.h>
+ * by restoring saved registers, as well as the signal mask.
  *
- * For m88k, we define our jmp_buf length
- * to be the size of 21 longs.  <machine/setjmp.h>
- * The buffer's usage is as follows:
+ * On m88k, jmp_buf contains _JBLEN longs (see <machine/setjmp.h>).
+ *
+ * The buffer layout used by setjmp and longjmp is as follows:
  *
  * jmp_buf[0]		return address
- * jmp_buf[1]		signal set (if used)
+ * jmp_buf[1]		unused
  * jmp_buf[2 to 19]	r14 to r31
  * jmp_buf[20]		setjmp type
- *
+ * jmp_buf[21 to 24]	signal mask
  */
-
-#include <machine/setjmp.h>
 
 #define	SETJMP_SIG	0x5824
 
 /*
 int setjmp(jmp_buf env);
  */
-ENTRY(__setjmp14)		/* XXX this is not correct, but good enough for now. -TKM */
-ENTRY(__sigsetjmp14)		/* XXX neither is this. -TKM */
-ENTRY(setjmp)
+ENTRY(__setjmp14)
 	st	r1, r2,0	/* save registers to the environment buffer */
 	st	r14,r2,8
 	st	r15,r2,12
@@ -81,48 +77,27 @@ ENTRY(setjmp)
 	st	r29,r2,68
 	st	r30,r2,72
 	st	r31,r2,76
-	or	r4,r0,0		/* clear r4 */
 	or	r4,r0,SETJMP_SIG	/* r4 now contains setjmp type */
-	st	r4,r2,80	/* setjmp type to _setjmp */
-	or	r15,r1,0	/* store return address in r15 */
-	or	r14,r2,0	/* store address of env in r14 */
-#ifdef PIC
-	/* Use this libc object's GOT; the saved context retains caller r25. */
-	or	r10,r1,0
-	or.u	r25,r0,hi16(.Lgot_setjmp1#abdiff)
-	bsr.n	.Lgot_setjmp1
-	 or	r25,r25,lo16(.Lgot_setjmp1#abdiff)
-.Lgot_setjmp1:
-	addu	r25,r25,r1
-	or	r1,r10,0
-	bsr.n	_C_LABEL(sigblock)#plt /* r2 = sigblock(0) */
-#else
-	bsr.n	_C_LABEL(sigblock) /* r2 = sigblock(0) */
-#endif
-	 or	r2,r0,0
-	or	r1,r15,0
-	st	r2,r14,4	/* save signal set in offset 4 of env */
-#ifdef PIC
-	ld	r25,r14,52	/* restore the GOT saved in jmp_buf */
-#endif
-	ld	r15,r14,12
-	ld	r14,r14,8
+	st	r4,r2,80
+
+	addu	r4,r2,JMP_MASK	/* oset = &env's signal mask */
+	or	r3,r0,0		/* set = NULL */
+	or	r2,r0,1		/* how = SIG_BLOCK */
+	__DO_SYSCALL(__sigprocmask14)
+	or	r0,r0,r0	/* ignore mask syscall errors */
+
 	jmp.n	r1		/* return 0 */
 	 or	r2,r0,0
 
 /*
 void longjmp(jmp_buf env, int retval);
  */
-ENTRY(__longjmp14)		/* XXX this is not correct, but good enough for now. -TKM */
-ENTRY(__siglongjmp14)		/* XXX neither is this. -TKM */
-ENTRY(longjmp)
-	cmp	r4,r2,r0	/* check for bad environment buffer address. */
-	bb1	eq,r4,2f	/* if == 0, abort. */
+ENTRY(__longjmp14)
+	bcnd	eq0,r2,2f	/* check for bad environment buffer address. */
 	ld	r4,r2,80	/* check setjmp type. */
 	cmp	r4,r4,SETJMP_SIG	/* should be SETJMP_SIG */
 	bb1	ne,r4,2f	/* if != SETJMP_SIG, abort. */
-	
-	subu	r31,r31,16	/* get a temporary stack */
+
 	ld	r14,r2,8	/* restore registers from the environment buffer */
 	ld	r15,r2,12
 	ld	r16,r2,16
@@ -139,31 +114,20 @@ ENTRY(longjmp)
 	ld	r27,r2,60
 	ld	r28,r2,64
 	ld	r29,r2,68
-	
-	st.d	r2,r31,0	/* save r2 and r3 on stack (env + return val) */
-#ifdef PIC
-	/* Use this libc object's GOT; the saved context retains caller r25. */
-	or	r10,r1,0
-	or.u	r25,r0,hi16(.Lgot_setjmp2#abdiff)
-	bsr.n	.Lgot_setjmp2
-	 or	r25,r25,lo16(.Lgot_setjmp2#abdiff)
-.Lgot_setjmp2:
-	addu	r25,r25,r1
-	or	r1,r10,0
-	bsr.n	_C_LABEL(sigsetmask)#plt /* restore the signal set */
-#else
-	bsr.n	_C_LABEL(sigsetmask) /* restore the signal set */
-#endif
-	 ld	r2,r2,4
-	ld.d	r2,r31,0	/* restore r2 and r3 */
-#ifdef PIC
-	ld	r25,r2,52	/* restore the target context's GOT */
-#endif
-	ld	r30,r2,72	/* restore r30 */
-	ld	r31,r2,76	/* restore r31 (sp)*/
-	ld	r1,r2,0		/* restore r1 */
-	bcnd.n	ne0,r3,1f
-	 or	r2,r3,r0
+	ld	r30,r2,72
+	ld	r31,r2,76
+
+	or	r5,r2,0		/* preserve env and val across the syscall */
+	or	r6,r3,0
+	addu	r3,r2,JMP_MASK	/* set = &env's signal mask */
+	or	r4,r0,0		/* oset = NULL */
+	or	r2,r0,3		/* how = SIG_SETMASK */
+	__DO_SYSCALL(__sigprocmask14)
+	or	r0,r0,r0	/* ignore mask syscall errors */
+
+	ld	r1,r5,0		/* restore r1 */
+	bcnd.n	ne0,r6,1f
+	 or	r2,r6,r0
 	or	r2,r0,1		/* never return zero! */
 1:	jmp	r1
 

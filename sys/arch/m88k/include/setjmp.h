@@ -5,5 +5,6 @@
  */
 #ifndef __MACHINE_SETJMP_H__
 #define __MACHINE_SETJMP_H__
-#define	_JBLEN	21		/* size, in longs, of a jmp_buf */
+/* Size in longs, including four for the signal mask. */
+#define	_JBLEN	25
 #endif /* __MACHINE_SETJMP_H__ */
